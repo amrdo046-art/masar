@@ -130,14 +130,29 @@ function enqueue(b){
 const emailInput=(v='',fixed=false)=>'<label>الإيميل<input type="email" dir="ltr" name="email" autocomplete="username" maxlength="254" autocapitalize="off" spellcheck="false" value="'+esc(v)+'" '+(fixed?'readonly':'')+' required></label>';
 const passwordInput=(kind='new-password')=>'<label>كلمة المرور<input name="password" type="password" dir="ltr" maxlength="72" '+(kind==='new-password'?'minlength="10"':'')+' autocomplete="'+kind+'" required></label>';
 const repeatPassword=()=>'<label>تأكيد كلمة المرور<input name="confirm" type="password" dir="ltr" minlength="10" maxlength="72" autocomplete="new-password" required></label>';
+// Remember only the email in app storage. Passwords belong to the browser's credential vault.
+const rememberedEmailKey='masar.web.remember.email.v1';
+function rememberedEmail(){try{return localStorage.getItem(rememberedEmailKey)||''}catch{return ''}}
+function rememberEmail(email){try{if(email)localStorage.setItem(rememberedEmailKey,email);else localStorage.removeItem(rememberedEmailKey)}catch{}}
+function rememberCredentials(data){
+ if(data.remember!=='on'){rememberEmail('');return}
+ const email=String(data.email||'').trim();
+ rememberEmail(email);
+ // On supporting browsers this requests native, user-controlled password saving.
+ // Do not wait for a prompt or store a password ourselves.
+ if(window.PasswordCredential&&navigator.credentials?.store){
+  try{void navigator.credentials.store(new PasswordCredential({id:email,password:data.password})).catch(()=>{})}catch{}
+ }
+}
+function rememberControl(){return '<label class="rememberLogin" style="display:flex;align-items:center;gap:9px;cursor:pointer"><input style="appearance:auto;width:19px;height:19px;min-height:0;padding:0;margin:0;flex:none;accent-color:#087c78" id="rememberLogin" name="remember" type="checkbox" '+(rememberedEmail()?'checked':'')+'><span>حفظ الإيميل وكلمة المرور على هذا الجهاز</span></label><p class="small">يُحفظ الإيميل هنا، وكلمة المرور في مدير كلمات مرور المتصفح بعد موافقتك. لا تستخدم الحفظ على جهاز مشترك.</p>'}
 function login(message=''){
  stop(false);close();ready=false;db=null;authError='locked';demo=false;session=null;agent='';selected='';tab='home';plan=[];
  if(map){map.remove();map=null}
- $('#view').innerHTML='<section class="login"><div class="loginTop"><img src="./favicon.svg" width="66" height="66" alt=""><h1>مَسار</h1><p>العملاء والزيارات الميدانية</p></div><form id="signin" class="box stack"><h2>تسجيل الدخول</h2>'+emailInput()+passwordInput('current-password')+'<p class="small">استخدم الإيميل وكلمة المرور. المندوب يستلم حسابه من المدير.</p><div class="small" role="alert">'+esc(message)+'</div><button class="primary w">دخول</button><div id="owner-setup-action" hidden>'+btn('setupOwner','تسجيل المدير لأول مرة','LockKeyhole','outline w')+'</div>'+btn('demo','جرّب ببيانات افتراضية','Map','text')+'</form></section>';
+ $('#view').innerHTML='<section class="login"><div class="loginTop"><img src="./favicon.svg" width="66" height="66" alt=""><h1>مَسار</h1><p>العملاء والزيارات الميدانية</p></div><form id="signin" class="box stack" method="post" autocomplete="on"><h2>تسجيل الدخول</h2>'+emailInput(rememberedEmail())+passwordInput('current-password')+rememberControl()+'<p class="small">استخدم الإيميل وكلمة المرور. المندوب يستلم حسابه من المدير.</p><div class="small" role="alert">'+esc(message)+'</div><button class="primary w">دخول</button><div id="owner-setup-action" hidden>'+btn('setupOwner','تسجيل المدير لأول مرة','LockKeyhole','outline w')+'</div>'+btn('demo','جرّب ببيانات افتراضية','Map','text')+'</form></section>';
  void api({op:'setup_status'}).then(r=>{const setup=$('#owner-setup-action');if(setup)setup.hidden=!r.setup}).catch(()=>{const setup=$('#owner-setup-action');if(setup)setup.hidden=false});
 }
 function setupOwner(){
- sheet('تسجيل المدير لأول مرة','<form id="setupOwnerForm" class="stack"><div class="note">سجّل بريد المدير وكلمة مروره مرة واحدة. لحماية عملائك، أدخل كود المدير الحالي الذي استلمته عند إنشاء النظام. بعدها الإيميل وكلمة المرور هما طريقة الدخول الوحيدة.</div>'+emailInput()+passwordInput()+repeatPassword()+'<label>كود تفعيل المدير الحالي<input name="code" type="password" dir="ltr" maxlength="80" autocomplete="off" required></label><div class="small">كلمة المرور 10 أحرف على الأقل. استخدم بريدًا تملكه.</div><button class="primary w">تفعيل حساب المدير</button></form>')
+ sheet('تسجيل المدير لأول مرة','<form id="setupOwnerForm" class="stack" method="post" autocomplete="on"><div class="note">سجّل بريد المدير وكلمة مروره مرة واحدة. لحماية عملائك، أدخل كود المدير الحالي الذي استلمته عند إنشاء النظام. بعدها الإيميل وكلمة المرور هما طريقة الدخول الوحيدة.</div>'+emailInput(rememberedEmail())+passwordInput()+repeatPassword()+rememberControl()+'<label>كود تفعيل المدير الحالي<input name="code" type="password" dir="ltr" maxlength="80" autocomplete="off" required></label><div class="small">كلمة المرور 10 أحرف على الأقل. استخدم بريدًا تملكه.</div><button class="primary w">تفعيل حساب المدير</button></form>')
 }
 function rotateForm(member){
  sheet(member.email?'إعادة تعيين كلمة المرور':'تفعيل حساب '+member.name,'<form id="rotateMember" class="stack"><input type="hidden" name="id" value="'+esc(member.id)+'">'+emailInput(member.email||'',!!member.email)+passwordInput()+repeatPassword()+'<div class="note">سيتم إغلاق جلسات المندوب السابقة. شارك كلمة المرور الجديدة معه بشكل خاص.</div><button class="primary w">حفظ كلمة المرور</button></form>')
@@ -667,6 +682,7 @@ async function submit(f){
  if(f.id==='signin'||f.id==='setupOwnerForm'){
    if(f.id==='setupOwnerForm'&&data.password!==data.confirm)throw Error('كلمتا المرور غير متطابقتين');
    await api({op:f.id==='setupOwnerForm'?'setup':'login',email:data.email,password:data.password,...(f.id==='setupOwnerForm'?{code:data.code}:{})});
+   rememberCredentials(data);
    close();authError='';demo=false;db=null;ready=false;manager=false;tab='home';await sync();
  }
  }catch(e){toast(e.message)}finally{if(submit)submit.disabled=false}
@@ -750,7 +766,7 @@ async function act(action,b){
 root.addEventListener('submit',e=>{e.preventDefault();submit(e.target)})
 root.addEventListener('click',e=>{if(e.target===$('#veil'))return close();const b=e.target.closest('[data-do]');if(b)act(b.dataset.do,b).catch(e=>toast(e.message||'تعذّر إتمام الإجراء'))})
 root.addEventListener('input',e=>{if(e.target.id==='filter')results()})
-root.addEventListener('change',e=>{if(e.target.id==='logDay'){logDay=e.target.value;render();return}if(e.target.name==='agent'&&$('#shopLine')){$('#shopLine').innerHTML='<option value="">بدون خط</option>'+visibleLines(e.target.value).map(g=>'<option value="'+esc(g.key)+'">'+esc(g.name)+'</option>').join('')}if(e.target.id==='lineTarget')$('#newLabel').hidden=e.target.value!=='new';if(e.target.id==='areaSelect'){currentLine=optimized=null;agent=e.target.value;selected='';render()}if(e.target.id==='range'){range=+e.target.value;nearby(center)}if(e.target.id==='csv')csv(e.target.files[0])})
+root.addEventListener('change',e=>{if(e.target.id==='rememberLogin'){if(!e.target.checked)rememberEmail('');return}if(e.target.id==='logDay'){logDay=e.target.value;render();return}if(e.target.name==='agent'&&$('#shopLine')){$('#shopLine').innerHTML='<option value="">بدون خط</option>'+visibleLines(e.target.value).map(g=>'<option value="'+esc(g.key)+'">'+esc(g.name)+'</option>').join('')}if(e.target.id==='lineTarget')$('#newLabel').hidden=e.target.value!=='new';if(e.target.id==='areaSelect'){currentLine=optimized=null;agent=e.target.value;selected='';render()}if(e.target.id==='range'){range=+e.target.value;nearby(center)}if(e.target.id==='csv')csv(e.target.files[0])})
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installed=e})
 window.addEventListener('online',()=>sync())
 window.addEventListener('offline',()=>{online=false;if(db&&!activeSheet)render(true)})
