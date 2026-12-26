@@ -114,9 +114,9 @@ async function api(body){
  const token=sessionStorage.getItem('masar.web.session')||''
  const r=await fetch('https://dvnfdrmzeadmkejkgluw.supabase.co/functions/v1/field',{method:'POST',headers:{'content-type':'application/json','x-masar':'1','x-masar-session':token},cache:'no-store',body:JSON.stringify(body),signal:AbortSignal.timeout(25000)})
  if(!r.headers.get('content-type')?.includes('json'))throw new Error('افتح التطبيق أونلاين وسجّل الدخول')
- const data=await r.json();if(!r.ok){if(r.status===401)sessionStorage.removeItem('masar.web.session');throw Object.assign(new Error(data.error||'تعذرت المزامنة'),{status:r.status})}
- if(body.op==='login')sessionStorage.setItem('masar.web.session',data.token)
- if(body.op==='logout')sessionStorage.removeItem('masar.web.session')
+ const data=await r.json();if(!r.ok){if(r.status===401){sessionStorage.removeItem('masar.web.session');sessionStorage.removeItem('masar.web.user');}throw Object.assign(new Error(data.error||'تعذرت المزامنة'),{status:r.status})}
+ if(['login','setup'].includes(body.op)&&data.token){localStorage.removeItem('msr.web.v1.state');sessionStorage.setItem('masar.web.session',data.token);sessionStorage.setItem('masar.web.user',data.id)}
+ if(body.op==='logout'){sessionStorage.removeItem('masar.web.session');sessionStorage.removeItem('masar.web.user')}
  return data
 }
 function local(b){
@@ -127,13 +127,20 @@ function enqueue(b){
  if(!demo){const q=[...queue,{...b,by:db.id}];if(!save('queue',q))return false;queue=q}
  local(b);if(!demo){save('state',db);setTimeout(sync,20)}return true
 }
+const emailInput=(v='',fixed=false)=>'<label>الإيميل<input type="email" dir="ltr" name="email" autocomplete="username" maxlength="254" autocapitalize="off" spellcheck="false" value="'+esc(v)+'" '+(fixed?'readonly':'')+' required></label>';
+const passwordInput=(kind='new-password')=>'<label>كلمة المرور<input name="password" type="password" dir="ltr" maxlength="72" '+(kind==='new-password'?'minlength="10"':'')+' autocomplete="'+kind+'" required></label>';
+const repeatPassword=()=>'<label>تأكيد كلمة المرور<input name="confirm" type="password" dir="ltr" minlength="10" maxlength="72" autocomplete="new-password" required></label>';
 function login(message=''){
- stop(false);close();ready=false;db=null;authError='locked';demo=false;session=null;agent='';selected='';tab='home';plan=[]
+ stop(false);close();ready=false;db=null;authError='locked';demo=false;session=null;agent='';selected='';tab='home';plan=[];
  if(map){map.remove();map=null}
- $('#view').innerHTML='<section class="login"><div class="loginTop"><img src="./favicon.svg" width="66" height="66" alt=""><h1>مَسار</h1><p>العملاء والزيارات الميدانية</p></div><form id="signin" class="box stack"><h2>تسجيل الدخول</h2><label>كود الدخول الخاص بك<input name="code" dir="ltr" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx-…" required></label><p class="small">المندوب يستلم الكود من مدير الفريق. استخدم جهازك الشخصي فقط لحفظ بيانات العمل بدون إنترنت.</p><div class="small" role="alert">'+esc(message)+'</div><button class="primary w">دخول</button>'+btn('demo','جرّب ببيانات افتراضية','Map','text')+'</form></section>'
+ $('#view').innerHTML='<section class="login"><div class="loginTop"><img src="./favicon.svg" width="66" height="66" alt=""><h1>مَسار</h1><p>العملاء والزيارات الميدانية</p></div><form id="signin" class="box stack"><h2>تسجيل الدخول</h2>'+emailInput()+passwordInput('current-password')+'<p class="small">استخدم الإيميل وكلمة المرور. المندوب يستلم حسابه من المدير.</p><div class="small" role="alert">'+esc(message)+'</div><button class="primary w">دخول</button><div id="owner-setup-action" hidden>'+btn('setupOwner','تسجيل المدير لأول مرة','LockKeyhole','outline w')+'</div>'+btn('demo','جرّب ببيانات افتراضية','Map','text')+'</form></section>';
+ void api({op:'setup_status'}).then(r=>{const setup=$('#owner-setup-action');if(setup)setup.hidden=!r.setup}).catch(()=>{const setup=$('#owner-setup-action');if(setup)setup.hidden=false});
 }
-function showCode(name,code){
- sheet('كود دخول '+name,'<div class="stack"><div class="note">انسخه دلوقتي. الكود هيظهر مرة واحدة فقط. شاركه مع صاحبه بشكل خاص.</div><input id="copyCode" dir="ltr" readonly value="'+esc(code)+'">'+btn('copycode','نسخ الكود','LockKeyhole','primary')+btn('close','تم')+'</div>')
+function setupOwner(){
+ sheet('تسجيل المدير لأول مرة','<form id="setupOwnerForm" class="stack"><div class="note">سجّل بريد المدير وكلمة مروره مرة واحدة. لحماية عملائك، أدخل كود المدير الحالي الذي استلمته عند إنشاء النظام. بعدها الإيميل وكلمة المرور هما طريقة الدخول الوحيدة.</div>'+emailInput()+passwordInput()+repeatPassword()+'<label>كود تفعيل المدير الحالي<input name="code" type="password" dir="ltr" maxlength="80" autocomplete="off" required></label><div class="small">كلمة المرور 10 أحرف على الأقل. استخدم بريدًا تملكه.</div><button class="primary w">تفعيل حساب المدير</button></form>')
+}
+function rotateForm(member){
+ sheet(member.email?'إعادة تعيين كلمة المرور':'تفعيل حساب '+member.name,'<form id="rotateMember" class="stack"><input type="hidden" name="id" value="'+esc(member.id)+'">'+emailInput(member.email||'',!!member.email)+passwordInput()+repeatPassword()+'<div class="note">سيتم إغلاق جلسات المندوب السابقة. شارك كلمة المرور الجديدة معه بشكل خاص.</div><button class="primary w">حفظ كلمة المرور</button></form>')
 }
 async function sync(){
  if(demo||busy||authError)return
@@ -405,7 +412,7 @@ function branches(){
 function clients(){return btn('lines','خطوط السير','Route','flat w')+(activeLine()?card(esc(activeLine().name)+btn('lineClear','عرض كل العملاء','','text')):'')+`<div class="search">${ic('Search')}<input id="filter" placeholder="اسم العميل أو الرقم أو المنطقة" aria-label="البحث"></div>${selectTeam()}<div class="chips">${[['all','الكل'],['client','فعلي'],['lead','محتمل'],['later','لم تتم زيارته'],['unlocated','بدون موقع']].map(([a,t])=>btn('filter:'+a,t,'',filter===a?'active':'')).join('')}</div><div class="actions sp">${btn('add','إضافة عميل','Plus','primary')}${btn('near','محلات قريبة','Radar')}${manager?btn('import','استيراد','FileSpreadsheet'):''}</div><div id="results"></div>`}
 function results(){let v=norm(digits($('#filter').value));let list=assigned().filter(s=>(!activeLine()||activeLine().ids.includes(s.id))&&(filter==='all'||filter===s.kind||filter==='later'&&!seen(s)||filter==='unlocated'&&!hasPin(s))&&norm([s.name,s.address,s.area,s.phone,s.phone?.replace(/^20/,'0')].join(' ')).includes(v));$('#results').innerHTML=list.length?`<div class="box list">${list.map(s=>row(s)).join('')}</div>`:blank('مفيش نتائج','غيّر البحث أو سجّل محل جديد.')}
 function team(){
- return `<div class="box"><div class="between"><h2>فريق المبيعات</h2>${btn('member','إضافة مندوب','UserRoundPlus','flat')}</div>${txt('أضف المندوب وسلّمه الكود الخاص به. كل مندوب يشوف عملاءه فقط.')}</div>`+db.team.map(t=>`<div class="box"><div class="between"><h3>${esc(t.name)} ${t.id==='owner'?tag('المدير'):''}</h3>${tag(t.active?'نشط':'موقوف',t.active?'':'grey')}</div><div class="small wide">${esc(t.id==='owner'?'':t.mobile)}</div><div class="trace">${ic('Store')}${db.shops.filter(s=>s.agent===t.id).length} محل · ${t.position?'آخر موقع '+recent(t.stamp):'بدون مشاركة موقع'}</div><div class="actions sp">${t.id!=='owner'&&!demo?btn('rotate:'+t.id,'كود جديد','LockKeyhole'):''}${btn('track:'+t.id,'عرض الخط','Map','flat')}${t.id!=='owner'?btn('toggle:'+t.id,t.active?'إيقاف الحساب':'تفعيل الحساب','',t.active?'danger':'outline'):''}</div></div>`).join('')
+ return `<div class="box"><div class="between"><h2>فريق المبيعات</h2>${btn('member','إضافة مندوب','UserRoundPlus','flat')}</div>${txt('أضف حساب المندوب بالبريد وكلمة المرور. كل مندوب يشوف عملاءه فقط.')}</div>`+db.team.map(t=>`<div class="box"><div class="between"><h3>${esc(t.name)} ${t.id==='owner'?tag('المدير'):''}</h3>${tag(t.active?'نشط':'موقوف',t.active?'':'grey')}</div><div class="small wide">${esc(t.id==='owner'?'':t.mobile)}${t.email?' · '+esc(t.email):''}</div><div class="trace">${ic('Store')}${db.shops.filter(s=>s.agent===t.id).length} محل · ${t.position?'آخر موقع '+recent(t.stamp):'بدون مشاركة موقع'}</div><div class="actions sp">${t.id!=='owner'&&!demo?btn('rotate:'+t.id,t.email?'تغيير كلمة المرور':'تفعيل الإيميل','LockKeyhole'):''}${btn('track:'+t.id,'عرض الخط','Map','flat')}${t.id!=='owner'?btn('toggle:'+t.id,t.active?'إيقاف الحساب':'تفعيل الحساب','',t.active?'danger':'outline'):''}</div></div>`).join('')
 }
 function render(keep=false){
  if(!db)return
@@ -639,7 +646,7 @@ async function csv(file){
  }
  report.innerHTML=txt(batch.length+' صالح · '+pending+' بدون موقع · '+bad.length+' ناقص أو مكرر أو إحداثيات غير صالحة '+bad.join('، '))+(pending?txt('سيظهر العميل بدون موقع في قائمة العملاء. حدّد مكانه لاحقًا من التعديل. لن يظهر في الخريطة أو خط السير حتى تحديده.'):'')+(batch.length?btn('batch','اعتماد الاستيراد','Check','primary w'):'')
 }
-function memberForm(){sheet('إضافة مندوب',`<form id="member">${inp('name','اسم المندوب','',true)}${inp('mobile','رقم الموبايل','',true,'tel')}<div class="note sp">بعد الحفظ هتستلم كود خاص بالمندوب. مفيش رسائل تفعيل أو اشتراكات.</div><button class="primary w">حفظ المندوب</button></form>`)}
+function memberForm(){sheet('إضافة مندوب',`<form id="member" class="stack">${inp('name','اسم المندوب','',true)}${inp('mobile','رقم الموبايل','',true,'tel')}${emailInput()}${passwordInput()}${repeatPassword()}<div class="note sp">أنشئ الإيميل وكلمة المرور للمندوب، وشاركه بهما بشكل خاص. كلمة المرور لا تُعرض لاحقًا؛ يمكنك تعيينها من جديد.</div><button class="primary w">حفظ المندوب</button></form>`)}
 async function submit(f){
  const data=Object.fromEntries(new FormData(f));const submit=f.querySelector('button:not([type=button])')
  if(submit)submit.disabled=true
@@ -648,12 +655,19 @@ async function submit(f){
  if(['drive','park','fill'].includes(f.id))await fuelSubmit(f,data)
  if(f.getAttribute('id')==='finish')await finish(f)
  if(f.getAttribute('id')==='member'){
- const m={op:'member',name:data.name,mobile:phone(data.mobile),id:uid()}
- if(demo){db.team.push({...m,active:1});close();render();toast('عضو تجريبي')}
- else{const result=await api(m);showCode(m.name,result.code);await sync();render()}
+ if(data.password!==data.confirm)throw Error('كلمتا المرور غير متطابقتين');
+ const m={op:'member',name:data.name,mobile:phone(data.mobile),email:data.email,password:data.password,id:uid()}
+ if(demo){const {password,...safe}=m;db.team.push({...safe,active:1});close();render();toast('عضو تجريبي')}
+ else{await api(m);close();await sync();render();toast('تم إنشاء حساب المندوب')}
  }
- if(f.getAttribute('id')==='signin'){
- await api({op:'login',code:data.code});authError='';demo=false;db=null;ready=false;manager=false;tab='home';await sync()
+ if(f.id==='rotateMember'){
+   if(data.password!==data.confirm)throw Error('كلمتا المرور غير متطابقتين');
+   await api({op:'rotate',id:data.id,email:data.email,password:data.password});close();await sync();render();toast('تم حفظ كلمة المرور الجديدة');
+ }
+ if(f.id==='signin'||f.id==='setupOwnerForm'){
+   if(f.id==='setupOwnerForm'&&data.password!==data.confirm)throw Error('كلمتا المرور غير متطابقتين');
+   await api({op:f.id==='setupOwnerForm'?'setup':'login',email:data.email,password:data.password,...(f.id==='setupOwnerForm'?{code:data.code}:{})});
+   close();authError='';demo=false;db=null;ready=false;manager=false;tab='home';await sync();
  }
  }catch(e){toast(e.message)}finally{if(submit)submit.disabled=false}
 }
@@ -684,9 +698,8 @@ async function act(action,b){
  case 'demo':useDemo();break
  case 'mode':currentLine=optimized=null;if(!admin())return;if(watch!==null)stop();close();manager=!manager;tab='home';agent='';if(!demo)save('mode',manager?'manager':'rep');render();break
  case 'init':login();break
- case 'copycode':{const input=$('#copyCode');input.select();try{await navigator.clipboard.writeText(input.value);toast('تم النسخ')}catch{toast('اضغط مطولًا على الكود لنسخه')}break}
- case 'rotate':{const agent=staff(id);if(!agent||!confirm('تغيير الكود وإغلاق جلسات المندوب الحالية؟'))return
- const r=await api({op:'rotate',id});showCode(agent.name,r.code);break}
+ case 'setupOwner':setupOwner();break
+ case 'rotate':{const member=staff(id);if(!member||!manager)return;rotateForm(member);break}
  case 'options':options();break
  case 'install':await installed?.prompt();installed=null;close();break
  case 'retry':close();await sync();break
@@ -745,6 +758,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()})
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>swReady=true).catch(()=>{})
 setInterval(()=>{if(!document.hidden&&!demo&&!authError&&navigator.onLine)sync()},120000)
+if(db&&sessionStorage.getItem('masar.web.user')!==db.id)db=null;
 if(db&&sessionStorage.getItem('masar.web.session')&&!navigator.onLine){manager=admin()&&load('mode','manager')==='manager';session=load('visit.'+db.id,null);plan=load('plan.'+db.id+date(now()),[]);ready=true;render()}
 if(sessionStorage.getItem('masar.web.session'))sync();else login()
 
