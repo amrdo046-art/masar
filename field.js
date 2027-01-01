@@ -114,7 +114,7 @@ function sample(){
  const events=[0,1,2,3,4,5].map(i=>({id:'v'+i,shop:i?'shop1':'shop0',agent:'owner',type:'visit',time:i?(+d-i*day+(i===5?6:0)*3600000):t-80000,start:i?(+d-i*day+(i===5?6:0)*3600000-300000):t-360000,result:i===5?'مغلق':'بيع',check:'متطابق',dist:17,note:''}))
  return {id:'owner',team:[{id:'owner',name:'أحمد سالم',active:1,position:{lat:30.7939,lng:31.0025,acc:12,t},stamp:t}],shops,events}
 }
-function useDemo(){localStorage.removeItem('msr.web.v1.daily.demo.owner');currentLine=optimized=null;authError='';demo=true;db=sample();db.previewLines={owner:[{name:"البحر",key:"a",ids:["shop0","shop1","shop3"]},{name:"الشون",key:"b",ids:["shop2","shop4","shop5"]}]};manager=false;tab='home';selected='shop1';session=null;geo=db.team[0].position;ready=true;online=false;render()}
+function useDemo(){localStorage.removeItem('msr.web.v1.daily.demo.owner.order');localStorage.removeItem('msr.web.v1.daily.demo.owner');currentLine=optimized=null;authError='';demo=true;db=sample();db.previewLines={owner:[{name:"البحر",key:"a",ids:["shop0","shop1","shop3"]},{name:"الشون",key:"b",ids:["shop2","shop4","shop5"]}]};manager=false;tab='home';selected='shop1';session=null;geo=db.team[0].position;ready=true;online=false;render()}
 const admin=()=>db?.id==='owner',staff=id=>db.team.find(t=>t.id===id),shop=id=>db?.shops.find(s=>s.id===id),own=s=>s.agent===db.id,seen=s=>db.events.find(v=>v.type==='visit'&&v.shop===s.id&&date(v.time)===date(now())),assigned=()=>db.shops.filter(s=>manager?!agent||s.agent===agent:own(s)),locationOf=()=>manager?staff(agent||db.id)?.position:geo;
 async function api(body){
  const token=sessionStorage.getItem('masar.web.session')||''
@@ -350,17 +350,50 @@ function linePanel(g,list){
  list.map((s,i)=>'<div class="stopLine"><strong>'+(seen(s)?'✓':i+1)+'</strong><button class="text" data-do="detail:'+esc(s.id)+'">'+esc(s.name)+'</button>'+btn('lineMove:'+s.id,'نقل','','outline')+'<small>'+esc((i&&!seen(s)?met(dist(list[i-1],s))+' · ':'')+addr(s))+'</small></div>').join('')+(unlocated.length?'<h3>عملاء الخط بدون إحداثيات ('+unlocated.length+')</h3>'+unlocated.map(s=>'<div class="stopLine"><strong>؟</strong>'+btn('detail:'+s.id,s.name,'','text')+btn('edit:'+s.id,'حدد الموقع','MapPin')+btn('lineMove:'+s.id,'نقل')+'<small>'+esc(addr(s))+'</small></div>').join(''):''))
 }
 
+function nearestStops(origin,stops){
+ const pending=stops.slice(),out=[]
+ let at=origin
+ while(pending.length){
+  let j=0,best=dist(at,pending[0])
+  for(let i=1;i<pending.length;i++){
+   const d=dist(at,pending[i])
+   if(d<best){j=i;best=d}
+  }
+  at=pending.splice(j,1)[0];out.push(at)
+ }
+ return out
+}
+const orderKey=()=>dailyKey()+'.order'
+function savedOrder(ids){
+ const v=load(orderKey(),null)
+ return v?.date===cairoDay(now())&&JSON.stringify(v.plan)===JSON.stringify(ids)?v:null
+}
+async function sortFromHere(b){
+ const owner=db.id,date=cairoDay(now()),plan=dailyIds(),label=b.innerHTML
+ b.disabled=true;b.textContent='جاري تحديد موقعك…'
+ try{
+  const p=await gpsOnce()
+  if(!b.isConnected||db?.id!==owner||manager||tab!=='home'||date!==cairoDay(now())||JSON.stringify(plan)!==JSON.stringify(dailyIds()))return
+  if(!hasPin(p))return toast('فعّل الموقع واسمح للمتصفح باستخدامه ثم حاول تاني')
+  const todo=plan.map(shop).filter(s=>s&&!seen(s)),stops=todo.filter(hasPin)
+  if(!stops.length)return toast('لا توجد محطات متبقية بموقع محدد')
+  const order=nearestStops(p,stops)
+  const sorted={date,plan,ids:order.map(s=>s.id)}
+  geo=p;optimized=sorted;selected=order[0].id
+  const stored=save(orderKey(),sorted)
+  render()
+  if(stored)toast('تم ترتيب '+order.length+' محطة'+(todo.length>order.length?' · بدون موقع في الآخر':''))
+ }finally{b.disabled=false;b.innerHTML=label}
+}
 function route(){
  const line=activeLine()
  if(line){
  const ids=new Set(line.ids),pending=assigned().filter(s=>ids.has(s.id)&&hasPin(s)&&!seen(s)),done=assigned().filter(s=>ids.has(s.id)&&hasPin(s)&&seen(s))
- const ordered=[]
- let at=line.start||locationOf()||done.at(-1)||line.ids.map(shop).find(hasPin)||pending[0]
- while(pending.length){
- const next=pending.reduce((a,b)=>dist(at,a)<=dist(at,b)?a:b)
- ordered.push(next);pending.splice(pending.indexOf(next),1);at=next
- }
- if(optimized){const rank=new Map(optimized.ids.map((k,i)=>[k,i]));ordered.sort((a,b)=>(rank.get(a.id)??999)-(rank.get(b.id)??999))}
+ const start=line.start||locationOf()||done.at(-1)||line.ids.map(shop).find(hasPin)||pending[0]
+ const preferred=optimized?.plan?(!manager&&tab==="home"&&optimized.date===cairoDay(now())&&JSON.stringify(optimized.plan)===JSON.stringify(line.ids)?optimized:null):optimized
+ const order=preferred||(!manager&&tab==='home'?savedOrder(line.ids):null)
+ const ordered=nearestStops(start,pending)
+ if(order){const rank=new Map(order.ids.map((k,i)=>[k,i]));ordered.sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity))}
  return ordered.concat(done)
  }
  if(manager)return assigned().filter(hasPin);let all=assigned().filter(hasPin).filter(s=>s.kind!=='lead'||plan.includes(s.id)||session?.id===s.id),unvisited=all.filter(s=>!seen(s)),done=all.filter(s=>seen(s)),at=locationOf()||done.at(-1)||unvisited[0],order=[]
@@ -423,6 +456,7 @@ function dailyIds(){
  return v.date===cairoDay(now())?v.ids.filter(k=>valid.delete(k)):[]
 }
 function commitDay(ids){
+ localStorage.removeItem('msr.web.v1.'+orderKey())
  if(!save(dailyKey(),{date:cairoDay(now()),ids:[...new Set(ids)],pending:!demo,stamp:now()}))return
  currentLine=optimized=null;selected='';tab='home';close();render();if(!demo&&online)void sync()
 }
@@ -457,7 +491,8 @@ function repHome(){
  const focus=shop(session?.id)||todo[0]
  return '<div class="dayTop">'+btn('daily','خط النهارده','Route','primary')+btn('log','تمت زيارتهم','History','outline')+'</div>'+
  (ids.length?'<div class="meter"><div class="between"><b>متبقي '+todo.length+'</b><span>'+done.length+' من '+ids.length+'</span></div><progress max="'+ids.length+'" value="'+done.length+'"></progress></div>':'')+
- (focus?title(session?'زيارة جارية':'المحطة التالية')+'<div class="box">'+row(focus)+'<div class="actions">'+contact(focus)+visitBtn(focus)+'</div></div>':card(ids.length?'اكتملت زيارات اليوم':'لم يتم اختيار خط اليوم'))+
+ (list.some(s=>!seen(s))?btn('sortHere','ترتيب من موقعي','LocateFixed','flat w'):'')+
+ (focus?title(session?'زيارة جارية':'المحطة التالية',geo&&hasPin(focus)?tag(met(dist(geo,focus))):'')+'<div class="box">'+row(focus)+'<div class="actions">'+contact(focus)+visitBtn(focus)+'</div></div>':card(ids.length?'اكتملت زيارات اليوم':'لم يتم اختيار خط اليوم'))+
  (list.length?'<div class="mapbox"><div id="geo"></div><div class="maptools">'+btn('locate','موقعي','LocateFixed','')+(list.some(s=>!seen(s))?btn('path','الملاحة','Navigation',''):'')+'</div></div>':'')+
  (todo.some(s=>s!==focus)?title('باقي المحطات')+'<div class="box list">'+todo.filter(s=>s!==focus).map((s,i)=>row(s,'detail',(i+(focus===todo[0]?2:1))+' · '+addr(s))).join('')+'</div>':'')+
  (done.length?'<details class="box"><summary>تمت الزيارة ('+done.length+')</summary>'+done.map(s=>row(s)).join('')+'</details>':'')
@@ -539,7 +574,7 @@ function draw(){
  points.push(pos(s));dot(map,s,(s.id===selected?'on ':'')+(seen(s)?'ok':s.kind==='lead'?'new':''),seen(s)?ic('Check'):line?list.indexOf(s)+1:s.kind==='lead'?'+':manager?ic('Store'):list.indexOf(s)+1,s.name,()=>detail(s))
  }
  for(const t of manager?db.team.filter(m=>!agent||agent===m.id):[{name:'موقعي',position:geo,stamp:geo?.t}]){
-  if(!t.position)continue;if(!line)points.push(pos(t.position));dot(map,t.position,'me',ic('UserRound'),t.name,()=>toast(t.name+' · '+recent(t.stamp)+' · دقة '+t.position.acc+' م'))
+  if(!t.position)continue;if(!line||!manager)points.push(pos(t.position));dot(map,t.position,'me',ic('UserRound'),t.name,()=>toast(t.name+' · '+recent(t.stamp)+' · دقة '+t.position.acc+' م'))
  }
  if(oldMapView){map.setView(...oldMapView);oldMapView=null}else if(points.length)map.fitBounds(points,{paddingTopLeft:[40,78],paddingBottomRight:[44,42],maxZoom:16});else map.setView([30.7915,30.998],13)
 }
@@ -772,6 +807,7 @@ async function act(action,b){
  if(a==='weekday'){weekPick=id;render();return}
  if(a==='log')weekPick=''
  if(!manager){
+ if(a==='sortHere'&&tab==='home')return sortFromHere(b)
  if(a==='daily')return dayEditor()
  if(a==='dayNear'){let p=await gpsOnce();if(activeSheet!=='daily')return;if(!p)return toast('الموقع غير متاح');geo=p;return pickRows()}
  if(a==='clearDay'){editDay.ids.clear();return pickRows()}
