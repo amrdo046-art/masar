@@ -1,5 +1,5 @@
-const cache='masar-web-3005';
-const paths=['./offline.html','./index.html','./leaflet.js','./leaflet.css','./field.js?v=3005','./field.css?v=3005','./favicon.svg','./icon192.png','./icon512.png','./manifest.webmanifest','./cairo.woff2'].map(x=>new URL(x,self.registration.scope).href);
+const cache='masar-web-3200';
+const paths=['./offline.html','./index.html','./leaflet.js','./leaflet.css','./field.js?v=3200','./field.css?v=3200','./favicon.svg','./icon192.png','./icon512.png','./manifest.webmanifest','./cairo.woff2'].map(x=>new URL(x,self.registration.scope).href);
 self.addEventListener('install',e=>e.waitUntil(caches.open(cache).then(c=>c.addAll(paths)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('masar-web-')&&k!==cache).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
